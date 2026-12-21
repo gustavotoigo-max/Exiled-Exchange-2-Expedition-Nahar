@@ -63,10 +63,20 @@ regardless of which path triggered it.
   prefix → fuzzy chain, using the already-installed `fastest-levenshtein` package.
 - `region.ts` — the shared `DEFAULT_REGION` constant for newly-created widget instances.
 
-**Price data**: no new network code. `renderer/src/web/background/Prices.ts` gained one
-addition, `getFlatPriceEntries(types)`, which re-parses the same overview JSON blob
-`PRICES_DB` is already built from (kept in a separate `PARSED_OVERVIEWS` variable) —
-it's a pure read of already-fetched data.
+**Price data**, decided per row in `row-price.ts`:
+- **poe.ninja feed** (`getFlatPriceEntries()` in `background/Prices.ts`, a read of data
+  the app already fetched): every category except uniques and tablets, so a category
+  added later is picked up without a code change.
+- **Official trade site** (`gem-price.ts`), for named gems only ("Skill Level 20: ...",
+  "Support: ..."), which the feed does not carry. Median of the ten cheapest listings,
+  shown with a `~`; cached 30 minutes; leaves a quarter of the trade rate limit to the
+  player's own price checks. Not used for stackables: near-unlisted ones carry absurd
+  asking prices.
+- **Name catalogue** (`trade-catalogue.ts`, the trade site's item list, fetched at
+  startup): lets a real but unpriced item show "?" instead of its nearest neighbour's
+  price.
+
+"random" marks rewards that have no price by nature ("Unique Belt", "Random Currency").
 
 ## The layout problem, and why it stopped mattering
 
@@ -210,6 +220,9 @@ renderer/src/web/expedition-check/
   parsing.ts                                        normalize / parseLine / resolveGemKey
   row-text.ts                                       one reading of a row's quantity and name (shared)
   price-match.ts                                    buildPriceIndex / resolvePrice
+  row-price.ts                                      what a row is: priced, gem lookup, random, unknown
+  gem-price.ts                                      named gem prices from the trade site
+  trade-catalogue.ts                                every tradeable name, from the trade site
   reward-names.ts                                   whether a row names its reward, and the widget width
   rune-identity.ts                                  reward text -> recipe -> rune names
   row-join.ts                                       pairs text rows with rune strips by vertical position

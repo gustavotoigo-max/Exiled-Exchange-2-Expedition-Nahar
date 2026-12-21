@@ -25,6 +25,8 @@ export interface FlatPriceEntry {
   variant?: string;
   primaryValue: number;
   detailsId: string;
+  /** trade-site currency id ("exalted"); only on currency-exchange categories */
+  id?: string;
 }
 
 interface NinjaDenseExchangeInfo {
@@ -259,13 +261,15 @@ export const usePoeninja = createGlobalState(() => {
     }
   }
 
-  // Flat, iterable view of every entry in the given poe.ninja overview categories
-  // (e.g. "Expedition", "Runes") - for callers that need to search across a whole
-  // category (fuzzy/prefix matching) rather than look up one known name.
-  function getFlatPriceEntries(types: string[]): FlatPriceEntry[] {
+  // Flat, iterable view of every entry in the poe.ninja overview categories the
+  // caller wants (e.g. "Expedition", "Runes") - for callers that need to search across
+  // whole categories (fuzzy/prefix matching) rather than look up one known name.
+  function getFlatPriceEntries(
+    include: (type: string) => boolean,
+  ): FlatPriceEntry[] {
     const result: FlatPriceEntry[] = [];
     for (const overview of PARSED_OVERVIEWS) {
-      if (!types.includes(overview.type)) continue;
+      if (!include(overview.type)) continue;
       result.push(...overview.lines);
     }
     return result;

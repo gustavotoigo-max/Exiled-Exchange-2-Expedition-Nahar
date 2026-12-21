@@ -80,7 +80,7 @@
             rows.length > 0 &&
             showTooWideHint({
               trackRunes: config.trackRunes === true,
-              pricedRows: rows.filter((r) => r.priceText !== '?').length,
+              pricedRows: rows.filter((r) => r.totalValue !== null).length,
               runeReply,
               pricedPressTime,
             })
@@ -131,8 +131,10 @@ import type { ExpeditionWidget } from "../overlay/widgets";
 import Widget from "../overlay/Widget.vue";
 import { keepOneCopy } from "../overlay/keep-one-copy";
 import { openWidgetSettings, settingsToOpenOnAdd } from "./open-on-add";
-import { looksLikeGemReward, normalize, parseLine, resolveGemKey } from "./parsing";
-import { buildPriceIndex, resolvePrice } from "./price-match";
+import { looksLikeGemReward, normalize, parseLine } from "./parsing";
+import { buildRewardIndexes, classifyRow, type RowPrice } from "./row-price";
+import { useGemPrices } from "./gem-price";
+import { ensureTradeCatalogue, useTradeCatalogue } from "./trade-catalogue";
 import { DEFAULT_REGION } from "./region";
 import { joinEligibleRows } from "./row-join";
 import {
@@ -153,17 +155,6 @@ import ExpeditionRow from "./ExpeditionRow.vue";
 import { migrateRewardNames, rowsWidth } from "./reward-names";
 import { followRegion, regionKey } from "./region-follow";
 
-// Only the categories that can actually appear as Runeshape Combinations costs -
-// matches a prior tool's curated list, avoiding false fuzzy matches
-// against unrelated poe.ninja categories (Essences, Omens, etc.).
-const EXPEDITION_PRICE_CATEGORIES = [
-  "Currency",
-  "Runes",
-  "Expedition",
-  "Verisium",
-  "UncutGems",
-];
-
 // Declared up here only because the init/migration block below runs at setup
 // time and reads it - the reasoning for the value, and the rest of the polling
 // constants, live in the panel-detection section further down.
@@ -181,6 +172,8 @@ const wm = inject<WidgetManager>("wm")!;
 const overlayActive = wm.active;
 const { t } = useI18nNs("expedition_check");
 const { getFlatPriceEntries, queuePricesFetch, autoCurrency } = usePoeninja();
+const { getGemPrice, requestGemPrices } = useGemPrices();
+const tradeCatalogue = useTradeCatalogue();
 
 // Sits just right of the capture region, top edge aligned with it - re-applied
 // whenever the region's VALUES change (a recalibration), so the results panel
@@ -205,6 +198,9 @@ function positionRightOfRegion(region: {
 // points rather than by wrapping setup, so the hooks and template bindings below stay
 // at the top level of the script exactly as before.
 const isOnlyCopy = keepOneCopy(props.config, wm);
+
+// Before the first scan rather than on it, so the first panel already knows every name.
+if (isOnlyCopy) ensureTradeCatalogue();
 
 // A widget just added from the menu opens its settings, where the region box is
 // (open-on-add.ts). Read here, before the init below clears wmFlags. nextTick,
@@ -678,8 +674,8 @@ interface DisplayRow {
    * separate from priceText since that's already formatted/currency-converted
    * for display and no longer comparable across rows. */
   totalValue: number | null;
-  /** rank among this poll's *other resolved* rows - null when unresolved (a "?"
-   * row is never colored regardless of this or the colorCodeValues setting).
+  /** rank among this poll's *other resolved* rows - null when unresolved (a row with
+   * no price is never colored regardless of this or the colorCodeValues setting).
    * See buildRows() for how ties are handled. */
   valueTier: "high" | "mid" | "low" | null;
   /** Every rune of the recipe the reward text names - empty when the rune layer
@@ -699,16 +695,17 @@ interface DisplayRow {
 // to be icon-glyph noise misread as text, so dropping it kept the display clean
 // without much real loss. Windows OCR doesn't produce that kind of noise (validated
 // against every real test capture - see EXPEDITION_CHECK.md), so an unresolved line
-// now is far more likely to be a real reward with no price *data* available -
-// several ordinary named skill/support gem rewards (e.g. "Skill Level 20: Conductive
-// Runes", "Support: Concussive Runes") were confirmed to have no matching category
-// anywhere in the price feed at all, not a matching bug. Surfacing "?" makes that
-// visible instead of silently invisible, whether the cause is missing data or an
-// actual bug - either way, seeing the row is strictly more useful than not.
+// now is far more likely to be a real reward with no price *data* available.
+// Surfacing "?" makes that visible instead of silently invisible, whether the cause is
+// missing data or an actual bug - either way, seeing the row is strictly more useful
+// than not. Rewards that cannot have a price ("Unique Belt") say "random" instead, so
+// "?" always means a price that was looked for and not found.
 //
-// Gem rows (resolveGemKey) still route through their own key rather than the raw
-// name for a resolved price - and must never guess when the level can't be read
-// (gem.key === null), since adjacent levels differ several-fold in price.
+// Uncut gem rows (resolveGemKey) still route through their own key rather than the raw
+// name for a resolved price - and must never guess when the level can't be read,
+// since adjacent levels differ several-fold in price. Named gems ("Skill Level 20:
+// Skyfall") are not in the price feed at all and come from the trade site
+// (gem-price.ts). What each row is gets decided in row-price.ts.
 //
 // The OCR engine (main/src/vision/WindowsOcr.ts) doesn't expose any per-word
 // confidence score to filter on in the first place - worth knowing if it's ever
@@ -718,10 +715,7 @@ interface DisplayRow {
 // collapsed distinct items like the five "X's Saga" recipes down to the same bare,
 // ambiguous "Saga", risking a fuzzy-match onto the wrong one. Matching against the
 // full, unedited line avoids that failure mode entirely.
-function buildRows(sourceRows: RawRow[]): DisplayRow[] {
-  const priceIndex = buildPriceIndex(
-    getFlatPriceEntries(EXPEDITION_PRICE_CATEGORIES),
-  );
+function buildRows(sourceRows: RawRow[], rowPrices: RowPrice[]): DisplayRow[] {
   const out: DisplayRow[] = [];
   // Off means off: with trackRunes unset the join is not even computed.
   // Only lines that survive parseLine take part: a rejected line is never shown,
@@ -739,18 +733,8 @@ function buildRows(sourceRows: RawRow[]): DisplayRow[] {
     const parsed = parsedRows[i];
     if (!parsed) continue;
 
-    const gem = resolveGemKey(parsed.name);
-    const lookupKey = gem.isGemRow ? gem.key : parsed.name;
-
-    let priceText = "?";
-    let totalValue: number | null = null;
-    if (lookupKey) {
-      const resolved = resolvePrice(lookupKey, priceIndex);
-      if (resolved) {
-        totalValue = resolved.entry.primaryValue * parsed.quantity;
-        priceText = formatPrice(resolved.entry.primaryValue, parsed.quantity);
-      }
-    }
+    const { text: priceText, unitValue } = priceOf(rowPrices[i], parsed.quantity);
+    const totalValue = unitValue === null ? null : unitValue * parsed.quantity;
     const runes = runesForTextRow(raw, strips[i] ?? null);
     out.push({
       quantity: parsed.quantity,
@@ -767,6 +751,36 @@ function buildRows(sourceRows: RawRow[]): DisplayRow[] {
 
   assignValueTiers(out);
   return out;
+}
+
+/** What to print for a row, and its per-unit value in divines when it has one. */
+function priceOf(
+  price: RowPrice,
+  quantity: number,
+): { text: string; unitValue: number | null } {
+  switch (price.kind) {
+    case "priced":
+      return {
+        text: formatPrice(price.primaryValue, quantity),
+        unitValue: price.primaryValue,
+      };
+    case "gem": {
+      const gem = getGemPrice(price.query);
+      if (gem?.status === "ready") {
+        // "~": from asking prices, unlike the feed's traded ones.
+        return {
+          text: `~${formatPrice(gem.divine, quantity)}`,
+          unitValue: gem.divine,
+        };
+      }
+      const pending = !gem || gem.status === "loading";
+      return { text: pending ? "..." : "?", unitValue: null };
+    }
+    case "random":
+      return { text: t(":random_reward"), unitValue: null };
+    case "unknown":
+      return { text: "?", unitValue: null };
+  }
 }
 
 // Which text line belongs to which rune row is decided by joinRows (row-join.ts),
@@ -833,7 +847,7 @@ const VALUE_TIER_CLASS: Record<"high" | "mid" | "low", string> = {
 };
 
 function priceColorClass(row: DisplayRow): string {
-  if (row.priceText === "?") return "text-gray-500";
+  if (row.totalValue === null) return "text-gray-500";
   if (props.config.colorCodeValues && row.valueTier) return VALUE_TIER_CLASS[row.valueTier];
   return "text-gray-100";
 }
@@ -844,6 +858,7 @@ Host.onEvent("MAIN->CLIENT::ocr-text", (e) => {
   // Expresses interest right when we're about to need fresh prices, matching how
   // other widgets (e.g. item-search) drive usePoeninja()'s lazy/throttled fetch.
   queuePricesFetch();
+  ensureTradeCatalogue(); // no-op once loaded; retries here if startup was offline
   // e.rows is only optional in the shared IPC type for the "heist-gems" target's
   // sake (it never sends one) - main always sends it for "expedition-price".
   const newRows = e.rows ?? e.paragraphs.map((text) => ({ text, y: 0, height: 0 }));
@@ -947,6 +962,29 @@ Host.onEvent("MAIN->CLIENT::expedition-runes", (e) => {
 // non-reactive variable inside usePoeninja(), so a separately-cached index would
 // have no reactive dependency to invalidate on and could get stuck on stale (or
 // empty, pre-fetch) data forever. Tying it to `rawRows` instead means it's rebuilt
-// exactly when there's new OCR output to price anyway - cheap, for ~100 entries.
-const rows = computed<DisplayRow[]>(() => buildRows(rawRows.value));
+// exactly when there's new OCR output to price anyway.
+//
+// Kept apart from `rows` so a gem price arriving only re-renders, without matching
+// every name again.
+const rowPrices = computed<RowPrice[]>(() => {
+  const catalogue = tradeCatalogue.value;
+  const indexes = buildRewardIndexes(getFlatPriceEntries, catalogue);
+  const gemNames = new Set(catalogue?.gems);
+  return rawRows.value.map((raw) => {
+    const parsed = parseLine(raw.text);
+    return parsed
+      ? classifyRow(parsed.name, indexes, gemNames)
+      : { kind: "unknown" };
+  });
+});
+
+// Every poll while the panel is open, so a stale or failed lookup is retried;
+// requestGemPrices() drops the ones already known.
+watch(rowPrices, (prices) => {
+  requestGemPrices(prices.flatMap((p) => (p.kind === "gem" ? [p.query] : [])));
+});
+
+const rows = computed<DisplayRow[]>(() =>
+  buildRows(rawRows.value, rowPrices.value),
+);
 </script>

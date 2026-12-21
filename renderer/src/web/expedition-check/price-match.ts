@@ -7,13 +7,29 @@ import { normalize, digitFold } from "./parsing";
 
 export type { FlatPriceEntry };
 
+/** A real item the price feed has no price for (primaryValue null). */
+export type IndexEntry = Omit<FlatPriceEntry, "primaryValue"> & {
+  primaryValue: number | null;
+};
+
 export interface PriceIndex {
-  byName: Map<string, FlatPriceEntry>;
+  byName: Map<string, IndexEntry>;
   keysByLength: Map<number, string[]>;
 }
 
-export function buildPriceIndex(entries: FlatPriceEntry[]): PriceIndex {
-  const byName = new Map<string, FlatPriceEntry>();
+/**
+ * @param knownNames real item names, priced or not. An unpriced one resolves to
+ * itself with a null price instead of being fuzzy-matched onto a priced neighbour
+ * ("Greater Vision Rune" is a 0.84 match for "Greater Iron Rune").
+ */
+export function buildPriceIndex(
+  entries: FlatPriceEntry[],
+  knownNames: string[] = [],
+): PriceIndex {
+  const byName = new Map<string, IndexEntry>();
+  for (const name of knownNames) {
+    byName.set(normalize(name), { name, primaryValue: null, detailsId: "" });
+  }
   for (const entry of entries) {
     const key = normalize(
       entry.variant ? `${entry.name} ${entry.variant}` : entry.name,
@@ -32,7 +48,7 @@ export function buildPriceIndex(entries: FlatPriceEntry[]): PriceIndex {
 }
 
 export interface ResolvedPrice {
-  entry: FlatPriceEntry;
+  entry: IndexEntry;
   matchedKey: string;
   /** true for an exact/digit-folded/unambiguous-prefix match, or a high-confidence (>=0.92) fuzzy one */
   exact: boolean;
@@ -42,6 +58,23 @@ const PREFIX_MIN_LENGTH = 10;
 const FUZZY_MIN_LENGTH = 6;
 const FUZZY_THRESHOLD = 0.84;
 const HIGH_CONFIDENCE_THRESHOLD = 0.92;
+
+const HAS_LEVEL = /\blevel \d/;
+const TRAILING_NUMERAL = /\b(?:i{1,3}|iv|v)$/;
+
+/**
+ * Whether a guessed key carries the same number as the name that was read. A level is
+ * one edit from its neighbours, so "Thaumaturgic Flux (Level 6)", absent from the
+ * feed, used to be shown at Level 16's price; support gem tiers ("II", "III") have the
+ * same problem. A digit in a name whose key has none is just a misread letter.
+ */
+function numbersAgree(name: string, key: string): boolean {
+  const keyDigits = key.replace(/\D/g, "");
+  if (keyDigits ? name.replace(/\D/g, "") !== keyDigits : HAS_LEVEL.test(name)) {
+    return false;
+  }
+  return name.match(TRAILING_NUMERAL)?.[0] === key.match(TRAILING_NUMERAL)?.[0];
+}
 
 export function resolvePrice(
   name: string,
@@ -71,7 +104,7 @@ export function resolvePrice(
     let prefixKey: string | null = null;
     let matches = 0;
     for (const key of index.byName.keys()) {
-      if (!key.startsWith(lookup)) continue;
+      if (!key.startsWith(lookup) || !numbersAgree(name, key)) continue;
       if (++matches > 1) break;
       prefixKey = key;
     }
@@ -81,7 +114,7 @@ export function resolvePrice(
   }
 
   if (lookup.length >= FUZZY_MIN_LENGTH) {
-    const fuzzy = bestFuzzyMatch(lookup, index);
+    const fuzzy = bestFuzzyMatch(lookup, index, (key) => numbersAgree(name, key));
     if (fuzzy) {
       return {
         entry: index.byName.get(fuzzy.key)!,
@@ -97,6 +130,7 @@ export function resolvePrice(
 function bestFuzzyMatch(
   name: string,
   index: PriceIndex,
+  accept: (key: string) => boolean,
 ): { key: string; score: number } | null {
   let bestKey: string | null = null;
   let bestScore = FUZZY_THRESHOLD;
@@ -110,11 +144,12 @@ function bestFuzzyMatch(
     for (const key of bucket) {
       const dist = distance(name, key);
       const score = 1 - dist / Math.max(name.length, key.length);
+      if (score < bestScore || !accept(key)) continue;
       if (score > bestScore) {
         bestScore = score;
         bestKey = key;
         tied = false;
-      } else if (score === bestScore && bestKey !== null) {
+      } else if (bestKey !== null) {
         tied = true;
       }
     }

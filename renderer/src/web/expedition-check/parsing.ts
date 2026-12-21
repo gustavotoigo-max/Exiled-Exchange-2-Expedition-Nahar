@@ -109,3 +109,32 @@ export function resolveGemKey(normalizedName: string): GemResolution {
 
   return { isGemRow: true, key: `uncut ${type[1]} gem level ${level[1]}` };
 }
+
+// "Skill Level 20: Rain of Blades", "Support: Healing Runes" - after normalize(), so
+// the colon is already gone ("skill level 20 rain of blades"), which also covers the
+// captures where OCR dropped it ("Support Scouring Flame"). Distinct from the uncut
+// gems above, which are items and carry their type in the middle of the name.
+const NAMED_GEM = /^(?:skill|spirit|support)(?: level ?(\S+))? (.+)$/;
+
+export interface NamedGem {
+  name: string;
+  /** null when the row states no level */
+  level: number | "unreadable" | null;
+}
+
+export function parseNamedGem(normalizedName: string): NamedGem | null {
+  const match = normalizedName.match(NAMED_GEM);
+  if (!match) return null;
+  const [, level, name] = match;
+  if (level === undefined) return { name, level: null };
+  return { name, level: /^\d{1,2}$/.test(level) ? Number(level) : "unreadable" };
+}
+
+// Rewards decided only when the remnant pays out: "Unique Belt", "Very Rare Unique
+// Item", "5x Random Currency". They have no price to find, which is not the same
+// thing as a price that could not be found.
+const RANDOM_REWARD = /^(?:(?:very )?rare )?unique |^random currency/;
+
+export function isRandomReward(normalizedName: string): boolean {
+  return RANDOM_REWARD.test(normalizedName);
+}

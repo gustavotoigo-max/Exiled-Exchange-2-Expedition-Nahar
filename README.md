@@ -1,5 +1,13 @@
 # ![Perfect Jewelers Orb](./renderer/public/images/jeweler.png) Exiled Exchange 2 (personal fork)
 
+> **Versão modificada (Nahar).** Baseada em
+> [Endre-Tonnessen/Exiled-Exchange-2-Expedition-Checker](https://github.com/Endre-Tonnessen/Exiled-Exchange-2-Expedition-Checker),
+> com o preço da Expedition corrigido: gemas com nome são consultadas no site oficial de
+> trade, itens novos são reconhecidos pelo catálogo do jogo e um item sem cotação não
+> recebe mais o preço de outro parecido.
+> **Download:** [Releases deste repositório](https://github.com/gustavotoigo-max/Exiled-Exchange-2-Expedition-Nahar/releases/latest).
+> Os selos e links abaixo são do projeto original.
+
 ![Unofficial private fork](https://img.shields.io/badge/unofficial-private%20fork-orange)
 [![Latest release](https://img.shields.io/github/v/release/Endre-Tonnessen/Exiled-Exchange-2-Expedition-Checker?display_name=tag)](https://github.com/Endre-Tonnessen/Exiled-Exchange-2-Expedition-Checker/releases/latest)
 [![Upstream](https://img.shields.io/github/v/release/Kvan7/Exiled-Exchange-2?label=upstream)](https://github.com/Kvan7/Exiled-Exchange-2/releases/latest)

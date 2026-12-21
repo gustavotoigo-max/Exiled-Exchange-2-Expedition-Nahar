@@ -294,6 +294,7 @@
     "no_reward_rows": "Text found, but no reward rows - is the region over the Combinations panel's reward column?",
     "runes_none": "Prices found but no rune rows - the region may be too wide. Draw it loosely around the panel with plain background to its right.",
     "ocr_failed": "OCR failed: {0}",
+    "random_reward": "random",
     "idle_watching": "Watching for the Runeshape Combinations panel",
     "idle_hotkey": "Press {0} with the Runeshape Combinations panel open",
     "section_setup": "Setup",
