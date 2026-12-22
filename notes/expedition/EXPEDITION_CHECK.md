@@ -31,6 +31,10 @@ column, never wraps) and does not solve the layout problem described below.
   OpenCV's heavy *synchronous* WASM work (now the rune detector) off the main thread,
   and OCR has none — spawning a subprocess is already async. `link-main.ts`'s
   `OcrWorker.ocrExpeditionPanel()` calls straight into `WindowsOcr.ts`.
+- `main/src/vision/panel-title.ts` — is the "Runeshape Combinations" title on screen?
+  Prepares the title area so Windows OCR can read its handwritten font, and matches the
+  result loosely. Read in the same PowerShell process as the rewards; costs about 0.15 s
+  per scan (703 ms against 552 ms, median of 8, 2026-12-21).
 - `main/build/script.mjs` copies `windows-ocr-recognize.ps1` next to the compiled
   output after each build (esbuild's bundler doesn't touch non-JS files) —
   `WindowsOcr.ts` locates it via `__dirname` at runtime, same convention
@@ -45,7 +49,9 @@ column, never wraps) and does not solve the layout problem described below.
 
 **IPC** (`ipc/types.ts`): `ShortcutAction`'s `ocr-text` variant widened with
 `target: "expedition-price"` and an optional `region`; new `CLIENT->MAIN::request-ocr`
-event. The response always comes back as the existing `MAIN->CLIENT::ocr-text` event,
+event. Both carry an optional `titleRegion`. A poll that names one gets no rows back, and
+starts no rune detection, unless the title is found there; a hotkey press always gets its
+rows. The response always comes back as the existing `MAIN->CLIENT::ocr-text` event,
 regardless of which path triggered it.
 
 **Renderer** (`renderer/src/web/expedition-check/`):
@@ -61,7 +67,7 @@ regardless of which path triggered it.
   `resolveGemKey()` (the gem-level safety rule).
 - `price-match.ts` — `buildPriceIndex()` / `resolvePrice()`, the exact → digit-folded →
   prefix → fuzzy chain, using the already-installed `fastest-levenshtein` package.
-- `region.ts` — the shared `DEFAULT_REGION` constant for newly-created widget instances.
+- `region.ts` — the default reward and title regions.
 
 **Price data**, decided per row in `row-price.ts`:
 - **poe.ninja feed** (`getFlatPriceEntries()` in `background/Prices.ts`, a read of data
@@ -164,8 +170,10 @@ similar tolerance.
 ## What's implemented vs. not
 
 **Implemented**: hotkey-triggered scan; continuous re-scan (`continuousScan`,
-`pollIntervalMs`) with auto-close once the panel is gone; drag-to-calibrate region
-(move + resize, scoped to survive Settings' save flow); quantity/name parsing and
+`pollIntervalMs`) with auto-close once the panel is gone; automatic scans that only count
+while the panel's title is on screen (`requireTitle`, `titleRegion`, on by default),
+because an item label on the ground reads just like a reward row; drag-to-calibrate
+regions (move + resize, scoped to survive Settings' save flow); quantity/name parsing and
 exact/prefix/fuzzy price matching; the gem-level "never guess" safety rule; a raw-OCR
 debug toggle (`showRawOcr`); the quantity-prefix digit-substitution fix; a sectioned
 settings screen with rendered previews, opened when the widget is added; price-only
@@ -202,6 +210,7 @@ main/src/vision/link-main.ts                        OcrWorker.ocrExpeditionPanel
 main/src/vision/link-worker.ts                      worker-thread side of the vision link
 main/src/vision/ocr-json.ts                         parses the bridge's JSON output
 main/src/vision/ocr-text-repair.ts                  quantity-prefix digit-substitution repair
+main/src/vision/panel-title.ts                      reads the panel's title
 main/src/vision/utils.ts                            cropImageFraction
 main/src/vision/opencv-path.ts, opencv-loader.ts    where the vendored OpenCV loads from, lazily
 main/src/vision/expedition-runes/                   panel locator, cell + gilding detection (rune layer, OpenCV)
@@ -213,10 +222,10 @@ renderer/src/web/expedition-check/
   settings-expedition.vue                           the sectioned settings screen + region calibration
   SettingsSection.vue, PreviewPicker.vue            a settings section; options chosen from rendered cards
   settings-preview.ts                               sample rows for the previews (from real captures)
-  settings-hider.ts                                 hides Settings while the region box is dragged
+  settings-hider.ts                                 hides Settings while a region box is dragged
   open-on-add.ts                                    opens the settings when the widget is added
   scan-status.ts                                    last scan's outcome, shared by widget and settings
-  region.ts, region-follow.ts                       DEFAULT_REGION; the widget follows region edits by value
+  region.ts, region-follow.ts                       default regions; the widget follows region edits by value
   parsing.ts                                        normalize / parseLine / resolveGemKey
   row-text.ts                                       one reading of a row's quantity and name (shared)
   price-match.ts                                    buildPriceIndex / resolvePrice

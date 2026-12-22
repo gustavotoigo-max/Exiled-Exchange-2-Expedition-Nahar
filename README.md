@@ -4,7 +4,8 @@
 > [Endre-Tonnessen/Exiled-Exchange-2-Expedition-Checker](https://github.com/Endre-Tonnessen/Exiled-Exchange-2-Expedition-Checker),
 > com o preço da Expedition corrigido: gemas com nome são consultadas no site oficial de
 > trade, itens novos são reconhecidos pelo catálogo do jogo e um item sem cotação não
-> recebe mais o preço de outro parecido.
+> recebe mais o preço de outro parecido. A pesquisa automática só acontece com o título
+> "Runeshape Combinations" na tela, então itens no chão não a disparam.
 > **Download:** [Releases deste repositório](https://github.com/gustavotoigo-max/Exiled-Exchange-2-Expedition-Nahar/releases/latest).
 > Os selos e links abaixo são do projeto original.
 

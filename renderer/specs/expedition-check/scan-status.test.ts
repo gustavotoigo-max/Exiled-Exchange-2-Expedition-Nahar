@@ -147,6 +147,23 @@ describe("nextOcrStatus", () => {
   });
 });
 
+describe("nextOcrStatus title", () => {
+  const seen = { seen: true, text: "Ruweshape" };
+
+  it("keeps what the last scan found through replies that did not look", () => {
+    const first = nextOcrStatus(null, { title: seen }, 1);
+    expect(first?.title).toEqual(seen);
+    expect(nextOcrStatus(first, {}, 2)?.title).toEqual(seen);
+    expect(nextOcrStatus(first, { error: "x" }, 2)?.title).toEqual(seen);
+  });
+
+  it("is replaced by the next scan that looked", () => {
+    const first = nextOcrStatus(null, { title: seen }, 1);
+    const gone = { seen: false, text: "" };
+    expect(nextOcrStatus(first, { title: gone }, 2)?.title).toEqual(gone);
+  });
+});
+
 describe("ocrStatusLine", () => {
   it("no scan yet is unknown", () => {
     expect(ocrStatusLine(null)).toEqual({ key: "ocr_status_unknown" });

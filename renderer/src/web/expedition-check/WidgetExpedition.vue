@@ -135,7 +135,7 @@ import { looksLikeGemReward, normalize, parseLine } from "./parsing";
 import { buildRewardIndexes, classifyRow, type RowPrice } from "./row-price";
 import { useGemPrices } from "./gem-price";
 import { ensureTradeCatalogue, useTradeCatalogue } from "./trade-catalogue";
-import { DEFAULT_REGION } from "./region";
+import { DEFAULT_REGION, DEFAULT_TITLE_REGION } from "./region";
 import { joinEligibleRows } from "./row-join";
 import {
   emptyReason,
@@ -251,6 +251,14 @@ if (props.config.runeDisplay === undefined) {
 // never asked. Hotkey-driven scanning stays the default.
 if (props.config.continuousScan === undefined) {
   props.config.continuousScan = false;
+}
+// The title check defaults ON, existing widgets included: without it an item label on
+// the ground inside the region opened the widget.
+if (props.config.requireTitle === undefined) {
+  props.config.requireTitle = true;
+}
+if (!props.config.titleRegion) {
+  props.config.titleRegion = { ...DEFAULT_TITLE_REGION };
 }
 // `pollIntervalMs` existed in the config type from the start but nothing ever
 // read it - the poll ran on a hardcoded constant. Now that it drives a timer
@@ -465,6 +473,10 @@ const showScanAck = shallowRef(false);
 // only ever a bonus: a capture region cropped tight to the reward rows (the
 // default one is) simply never sees the title, and detection falls back to the
 // reward rows themselves, which is the common case.
+//
+// Not to be confused with `requireTitle`, which reads the title from its own area with
+// its own image treatment (main/src/vision/panel-title.ts): at capture size, as here,
+// OCR rarely manages the title's handwritten font at all.
 const PANEL_TITLE = "runeshape";
 
 /**
@@ -550,6 +562,12 @@ function pollInFlight(): boolean {
   return true;
 }
 
+// The open panel came from a hotkey press that did not find the title (its box is
+// misplaced, or OCR failed on it). Requiring the title from the polls that follow would
+// clear the prices the player just asked for a second and a half later, so until this
+// panel closes they judge by the reward rows instead.
+let openedWithoutTitle = false;
+
 function requestScan() {
   if (!props.config.region) return;
   // Skip this tick rather than queue behind the outstanding scan. Only polling
@@ -565,6 +583,10 @@ function requestScan() {
       // Read fresh each poll, so toggling the setting takes effect on the
       // very next scan rather than needing the widget rebuilt.
       detectRunes: props.config.trackRunes === true,
+      titleRegion:
+        props.config.requireTitle && !openedWithoutTitle
+          ? props.config.titleRegion
+          : undefined,
     },
   });
 }
@@ -622,6 +644,8 @@ watch(
     // the timer and fire an immediate scan (syncWatching(true)) in continuous
     // mode, or while a panel is open.
     () => regionKey(props.config.region),
+    () => regionKey(props.config.titleRegion),
+    () => props.config.requireTitle,
     () => props.config.pollIntervalMs,
     () => props.config.continuousScan,
   ],
@@ -634,6 +658,7 @@ syncWatching(true);
 
 function closePanel() {
   panelOpen.value = false;
+  openedWithoutTitle = false;
   emptyPollCount = 0;
   rawRows.value = [];
   // The rune layer replies on its own event and is never cleared by the
@@ -892,7 +917,10 @@ Host.onEvent("MAIN->CLIENT::ocr-text", (e) => {
   // wiped the results the user had opened the settings to look at.
   if (e.skipped) return;
 
-  const signal = panelSignal(newRows);
+  // The title is proof on its own, given some text to show for it. A poll that
+  // required it and did not find it has no rows, which reads as "none".
+  const signal =
+    e.title?.seen && newRows.length > 0 ? "strong" : panelSignal(newRows);
 
   // A manual scan is the user asserting "I am looking at the panel right now",
   // which is better evidence than anything in the pixels - so a hotkey press
@@ -907,6 +935,7 @@ Host.onEvent("MAIN->CLIENT::ocr-text", (e) => {
     emptyPollCount = 0;
     const wasOpen = panelOpen.value;
     panelOpen.value = true;
+    openedWithoutTitle = !e.title?.seen;
     rawRows.value = newRows;
     pricedPressTime.value = e.pressTime;
     // Real results supersede the acknowledgement immediately.

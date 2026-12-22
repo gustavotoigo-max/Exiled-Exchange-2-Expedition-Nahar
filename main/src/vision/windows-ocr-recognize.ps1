@@ -1,16 +1,19 @@
 # Bridges to Windows' own OCR engine (Windows.Media.Ocr - the same engine behind
 # PowerToys' Text Extractor and Snipping Tool's text actions). There is no Node/
 # Electron API for this; WindowsOcr.ts spawns this script per call as the only way
-# to reach it. Ported unchanged from ocr-playground/winocr/recognize.ps1, where it
+# to reach it. Ported from ocr-playground/winocr/recognize.ps1, where it
 # was validated interactively against real captures before porting - see that
 # project's README ("Windows OCR (native)" section) for what was observed.
 #
-# Usage: powershell -NoProfile -ExecutionPolicy Bypass -File <this file> <image path>
-# Prints one JSON object to stdout: {ok, text, lines[{text, words[{text,x,y,width,height}]}],
+# Usage: powershell -NoProfile -ExecutionPolicy Bypass -File <this file> <image path> [<title image path>...]
+# Prints one JSON object to stdout: {ok, titles, text, lines[{text, words[{text,x,y,width,height}]}],
 # elapsedMs, engineLanguage, imageWidth, imageHeight} on success, or {ok:false, error} on failure.
 
 param(
-    [Parameter(Mandatory = $true)][string]$ImagePath
+    [Parameter(Mandatory = $true)][string]$ImagePath,
+    # Read in this same process because starting PowerShell is nearly all of a scan's
+    # cost: another image adds milliseconds, another call would double the wait.
+    [Parameter(ValueFromRemainingArguments = $true)][string[]]$TitleImagePaths = @()
 )
 
 $ErrorActionPreference = "Stop"
@@ -34,8 +37,9 @@ function Await($WinRtTask, $ResultType) {
     $task.Result
 }
 
-try {
-    $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($ImagePath)) ([Windows.Storage.StorageFile])
+# Decodes an image file into the only layout OcrEngine.RecognizeAsync accepts.
+function Read-Bitmap($Path) {
+    $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($Path)) ([Windows.Storage.StorageFile])
     $stream = Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
     $decoder = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
     $bitmap = Await ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
@@ -51,12 +55,16 @@ try {
             [Windows.Graphics.Imaging.BitmapPixelFormat]::Bgra8,
             [Windows.Graphics.Imaging.BitmapAlphaMode]::Premultiplied)
     }
+    return $bitmap
+}
 
+try {
     $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
     if ($null -eq $engine) {
         throw "No OCR engine available for any installed user-profile language. Install an OCR language pack: Settings > Time & language > Language & region > (your language) > Language options > Optical character recognition."
     }
 
+    $bitmap = Read-Bitmap $ImagePath
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $result = Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
     $sw.Stop()
@@ -77,8 +85,13 @@ try {
         $lines += [ordered]@{ text = $line.Text; words = $words }
     }
 
+    $titles = @(foreach ($path in $TitleImagePaths) {
+        (Await ($engine.RecognizeAsync((Read-Bitmap $path))) ([Windows.Media.Ocr.OcrResult])).Text
+    })
+
     $output = [ordered]@{
         ok             = $true
+        titles         = $titles
         text           = $result.Text
         lines          = $lines
         elapsedMs      = $sw.ElapsedMilliseconds

@@ -24,3 +24,14 @@ export const DEFAULT_REGION: ExpeditionCaptureRegion = {
   width: 0.19652197555031564,
   height: 0.49925478348439073,
 };
+
+// Placed from docs/reference-images/ExpeditionSetupStep3.png (1080p, 16:9): the title
+// sits about 30px above the first reward row, near x 200-360, y 125-150. The box is
+// loose on purpose: at 1080p the title was read wherever it sat inside the box (see
+// main/src/vision/panel-title.ts), so the box only has to contain it.
+export const DEFAULT_TITLE_REGION: ExpeditionCaptureRegion = {
+  x: 0.05,
+  y: 0.098,
+  width: 0.2,
+  height: 0.062,
+};

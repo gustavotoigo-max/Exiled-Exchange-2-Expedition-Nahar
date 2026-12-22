@@ -37,6 +37,9 @@ export interface ShortcutAction {
         // Also run rune detection on the same capture. Only meaningful for
         // "expedition-price"; see the same field on IpcRequestOcr.
         detectRunes?: boolean;
+        // Reported on, not required: pressing the hotkey is the player saying the
+        // panel is open, so it always scans.
+        titleRegion?: { x: number; y: number; width: number; height: number };
       }
     | {
         type: "trigger-event";
@@ -169,6 +172,9 @@ type IpcRequestOcr = Event<
     // detection work happens at all. That is the feature's stated requirement,
     // not merely an optimisation.
     detectRunes?: boolean;
+    // Where the panel's title is. When set, a scan that does not find the title
+    // there comes back with no rows and does no rune detection.
+    titleRegion?: { x: number; y: number; width: number; height: number };
   }
 >;
 
@@ -260,6 +266,8 @@ type IpcOcrText = Event<
     error?: string;
     /** Language of the Windows OCR engine that read the image (success only). */
     engineLanguage?: string;
+    /** What the title area showed; absent when the request named none. */
+    title?: { seen: boolean; text: string };
   }
 >;
 

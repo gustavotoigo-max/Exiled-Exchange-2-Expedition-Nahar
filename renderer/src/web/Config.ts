@@ -861,6 +861,9 @@ function getConfigForHost(): HostConfig {
             // Only ever true when the user has switched the rune layer on -
             // main does no detection work otherwise.
             detectRunes: expedition.trackRunes === true,
+            titleRegion: expedition.requireTitle
+              ? expedition.titleRegion
+              : undefined,
           },
         });
       }

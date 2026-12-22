@@ -113,7 +113,13 @@ export class Shortcuts {
         });
         return;
       }
-      this.runOcrAndReply(e.target, e.region, Date.now(), e.detectRunes);
+      this.runOcrAndReply(
+        e.target,
+        e.region,
+        Date.now(),
+        e.detectRunes,
+        e.titleRegion && { region: e.titleRegion, required: true },
+      );
     });
 
     uIOhook.on("keydown", (e) => {
@@ -310,6 +316,10 @@ export class Shortcuts {
               entry.action.region,
               Date.now(),
               entry.action.detectRunes,
+              entry.action.titleRegion && {
+                region: entry.action.titleRegion,
+                required: false,
+              },
             );
           }
         },
@@ -342,6 +352,11 @@ export class Shortcuts {
     region: { x: number; y: number; width: number; height: number },
     pressTime: number,
     detectRunes = false,
+    title?: {
+      region: { x: number; y: number; width: number; height: number };
+      /** no rows and no rune detection unless the title is found */
+      required: boolean;
+    },
   ) {
     if (process.platform !== "win32") {
       this.logger.write(
@@ -373,16 +388,28 @@ export class Shortcuts {
       //
       // Both read the SAME screenshot rather than taking one each, so the two
       // layers can never describe different frames of a panel mid-animation.
-      if (detectRunes) {
-        this.runRuneDetection(target, screenshot, region, pressTime);
-      }
+      //
+      // The one exception is a scan that requires the title: whether there is a
+      // panel to look at is only known once the text is back.
+      const startRunes = () => {
+        if (detectRunes) {
+          this.runRuneDetection(target, screenshot, region, pressTime);
+        }
+      };
+      if (!title?.required) startRunes();
 
       this.ocrWorker
-        .ocrExpeditionPanel(screenshot, region)
+        .ocrExpeditionPanel(screenshot, region, title?.region)
         .then((result) => {
+          const noPanel = title?.required === true && !result.title?.seen;
+          if (title?.required && !noPanel) startRunes();
+          const lines = noPanel ? [] : result.lines;
           if (this.logKeys) {
             this.logger.write(
-              `debug [Shortcuts] expedition OCR (${target}): ${result.lines.length} line(s) in ${result.elapsed.toFixed(0)}ms`,
+              `debug [Shortcuts] expedition OCR (${target}): ${result.lines.length} line(s) in ${result.elapsed.toFixed(0)}ms` +
+                (result.title
+                  ? `; title ${result.title.seen ? "seen" : "not seen"} (${JSON.stringify(result.title.text)})`
+                  : ""),
             );
           }
           this.server.sendEventTo("last-active", {
@@ -391,13 +418,14 @@ export class Shortcuts {
               target,
               pressTime,
               ocrTime: result.elapsed,
-              paragraphs: result.lines.map((line) => line.text),
+              paragraphs: lines.map((line) => line.text),
               // Per-line vertical position (only meaningful for expedition-price,
               // populated regardless since it costs nothing extra) - lets the
               // renderer position each price next to its actual row in the game
               // panel instead of in a separate stacked list.
-              rows: result.lines,
+              rows: lines,
               engineLanguage: result.engineLanguage,
+              title: result.title,
             },
           });
         })

@@ -86,6 +86,14 @@ export interface ExpeditionWidget extends Widget {
   mode: "hotkey" | "continuous";
   hotkey: string | null;
   region: ExpeditionCaptureRegion | null;
+  /** Where the panel's "Runeshape Combinations" title shows. */
+  titleRegion: ExpeditionCaptureRegion;
+  /**
+   * Automatic scans only count while that title is on screen. ON by default: the
+   * reward rows alone can't be told from item labels on the ground ("3x Exalted Orb").
+   * A hotkey press always scans.
+   */
+  requireTitle: boolean;
   /**
    * How often the capture region is re-scanned, in milliseconds. Drives two
    * different things depending on `continuousScan`: how quickly the panel is

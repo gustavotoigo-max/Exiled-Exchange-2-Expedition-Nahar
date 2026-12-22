@@ -23,6 +23,14 @@
       >
         ● {{ t(":" + statusLine.key, statusLine.arg === undefined ? [] : [statusLine.arg]) }}
       </div>
+      <div
+        v-if="titleStatus"
+        class="text-xs"
+        :class="titleStatus.seen ? 'text-green-400' : 'text-yellow-300'"
+        style="overflow-wrap: anywhere"
+      >
+        ● {{ titleStatus.text }}
+      </div>
 
       <details class="text-xs text-gray-300">
         <summary class="cursor-pointer text-gray-300">{{ t(":region_details") }}</summary>
@@ -30,51 +38,26 @@
           <li>{{ t(":setup_tip_1") }}</li>
           <li>{{ t(":setup_tip_2") }}</li>
         </ul>
-        <div class="grid grid-cols-4 gap-2 mt-2">
-          <label class="flex flex-col text-xs text-gray-300">
-            x
-            <input
-              type="number"
-              step="0.01"
-              min="0"
-              max="1"
-              v-model.number="regionX"
-              class="bg-gray-900 rounded px-1"
-            />
-          </label>
-          <label class="flex flex-col text-xs text-gray-300">
-            y
-            <input
-              type="number"
-              step="0.01"
-              min="0"
-              max="1"
-              v-model.number="regionY"
-              class="bg-gray-900 rounded px-1"
-            />
-          </label>
-          <label class="flex flex-col text-xs text-gray-300">
-            width
-            <input
-              type="number"
-              step="0.01"
-              min="0"
-              max="1"
-              v-model.number="regionWidth"
-              class="bg-gray-900 rounded px-1"
-            />
-          </label>
-          <label class="flex flex-col text-xs text-gray-300">
-            height
-            <input
-              type="number"
-              step="0.01"
-              min="0"
-              max="1"
-              v-model.number="regionHeight"
-              class="bg-gray-900 rounded px-1"
-            />
-          </label>
+        <div v-for="box in boxes" :key="box.key" class="mt-2">
+          <div :style="{ color: box.color }">{{ box.label }}</div>
+          <div class="grid grid-cols-4 gap-2">
+            <label
+              v-for="field in REGION_FIELDS"
+              :key="field"
+              class="flex flex-col text-xs text-gray-300"
+            >
+              {{ field }}
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                max="1"
+                :value="box.region[field]"
+                class="bg-gray-900 rounded px-1"
+                @input="setRegionField(box.key, field, $event)"
+              />
+            </label>
+          </div>
         </div>
       </details>
     </SettingsSection>
@@ -142,6 +125,9 @@
       </UiCheckbox>
       <div class="text-gray-300 text-xs pl-5">{{ t(":continuous_scan_notice") }}</div>
 
+      <UiCheckbox v-model="requireTitle">{{ t(":require_title") }}</UiCheckbox>
+      <div class="text-gray-300 text-xs pl-5">{{ t(":require_title_notice") }}</div>
+
       <label class="flex items-center gap-2">
         <span>{{ t(":poll_interval") }}</span>
         <input
@@ -204,35 +190,41 @@
   </div>
 
   <!-- Teleported to <body>: needs to sit over the actual game, not inside the
-       settings dialog's own layout. Bound to `configWidget.region` (the settings
+       settings dialog's own layout. Bound to `configWidget`'s regions (the settings
        clone), the same object "Save" commits - so dragging and Save can never race
        each other the way they would if this wrote to the live widget directly. -->
   <!-- Only while the overlay is active. Escape deactivates the overlay, but
        this settings window is "invisible-on-blur": OverlayWindow.vue hides it
        with v-show and leaves it mounted, and this Teleport sits outside that
-       element - so the green box stayed over the game after leaving edit mode. -->
+       element - so the boxes stayed over the game after leaving edit mode. -->
   <Teleport to="body">
-    <div
-      v-if="overlayActive"
-      class="fixed cursor-move"
-      style="z-index: 9999; border: 2px solid #22c55e"
-      :style="regionPreviewStyle"
-      @mousedown="startDrag('move', $event)"
-    >
+    <template v-if="overlayActive">
       <div
-        class="absolute inset-x-0 top-0 text-center text-xs text-green-400 bg-black/60 py-0.5"
+        v-for="box in boxes"
+        :key="box.key"
+        class="fixed cursor-move"
+        :style="boxStyle(box)"
+        @mousedown="startDrag(box.key, 'move', $event)"
       >
-        {{ regionLabel }}
+        <!-- Outside the box, below the green one and above the yellow one: inside, the
+             label sat on top of the very title the yellow box has to be placed over. -->
+        <div
+          class="absolute inset-x-0 text-center text-xs bg-black/60 py-0.5 whitespace-nowrap"
+          :class="box.key === 'region' ? 'top-full' : 'bottom-full'"
+          :style="{ color: box.color }"
+        >
+          {{ box.label }} {{ regionLabel(box.region) }}
+        </div>
+        <div
+          v-for="corner in corners"
+          :key="corner.mode"
+          class="absolute w-3 h-3 border border-black"
+          :class="corner.cursor"
+          :style="{ ...corner.style, background: box.color }"
+          @mousedown.stop="startDrag(box.key, corner.mode, $event)"
+        ></div>
       </div>
-      <div
-        v-for="corner in corners"
-        :key="corner.mode"
-        class="absolute w-3 h-3 bg-green-400 border border-black"
-        :class="corner.cursor"
-        :style="corner.style"
-        @mousedown.stop="startDrag(corner.mode, $event)"
-      ></div>
-    </div>
+    </template>
   </Teleport>
 </template>
 
@@ -252,8 +244,8 @@ import {
   configModelValue,
   _configModelValue,
 } from "../settings/utils.js";
-import type { ExpeditionWidget } from "@/web/overlay/widgets";
-import { DEFAULT_REGION } from "./region";
+import type { ExpeditionCaptureRegion, ExpeditionWidget } from "@/web/overlay/widgets";
+import { DEFAULT_REGION, DEFAULT_TITLE_REGION } from "./region";
 import { ocrStatus, ocrStatusLine } from "./scan-status";
 
 import HotkeysGeneric, { HotkeySchema } from "../settings/HotkeysGeneric.vue";
@@ -296,12 +288,28 @@ const statusClass = computed(() =>
       ? "text-green-400"
       : "text-gray-300",
 );
+// Says whether the yellow box is in the right place, which nothing else would: with it
+// off the title, automatic scans simply never show anything.
+const titleStatus = computed(() => {
+  const title = ocrStatus.value?.title;
+  if (!props.configWidget.requireTitle || !title) return null;
+  if (title.seen) return { seen: true, text: t(":title_seen") };
+  return {
+    seen: false,
+    text: title.text
+      ? t(":title_not_seen", [title.text])
+      : t(":title_not_seen_empty"),
+  };
+});
 
 // Every widget instance gets a real region at creation time (see WidgetExpedition.vue's
 // "uninitialized" init), so this should never actually be null here - the fallback is
 // just defensive (e.g. a hand-edited config file).
 if (!props.configWidget.region) {
   props.configWidget.region = { ...DEFAULT_REGION };
+}
+if (!props.configWidget.titleRegion) {
+  props.configWidget.titleRegion = { ...DEFAULT_TITLE_REGION };
 }
 
 const hotkeys = computed<HotkeySchema[]>(() => [
@@ -311,21 +319,44 @@ const hotkeys = computed<HotkeySchema[]>(() => [
   },
 ]);
 
-function regionField(key: "x" | "y" | "width" | "height") {
-  return computed<number>({
-    get() {
-      return props.configWidget.region![key];
-    },
-    set(value) {
-      props.configWidget.region = { ...props.configWidget.region!, [key]: value };
-    },
-  });
+type BoxKey = "region" | "titleRegion";
+interface Box {
+  key: BoxKey;
+  label: string;
+  color: string;
+  region: ExpeditionCaptureRegion;
 }
 
-const regionX = regionField("x");
-const regionY = regionField("y");
-const regionWidth = regionField("width");
-const regionHeight = regionField("height");
+// Yellow last, so it is on top where the two overlap: it is the smaller one, and the
+// green box leaves plenty of itself to grab.
+const boxes = computed<Box[]>(() => {
+  const list: Box[] = [
+    {
+      key: "region",
+      label: t(":box_rewards"),
+      color: "#4ade80",
+      region: props.configWidget.region!,
+    },
+  ];
+  if (props.configWidget.requireTitle) {
+    list.push({
+      key: "titleRegion",
+      label: t(":box_title"),
+      color: "#facc15",
+      region: props.configWidget.titleRegion,
+    });
+  }
+  return list;
+});
+
+const REGION_FIELDS = ["x", "y", "width", "height"] as const;
+
+function setRegionField(key: BoxKey, field: (typeof REGION_FIELDS)[number], e: Event) {
+  const value = (e.target as HTMLInputElement).valueAsNumber;
+  // A half-typed or emptied field is not a position.
+  if (!Number.isFinite(value)) return;
+  props.configWidget[key] = { ...props.configWidget[key]!, [field]: value };
+}
 
 // Seconds in the UI, milliseconds in the config - "3000" in a box labelled
 // "scan every" invites reading it as seconds and setting a 50-minute interval.
@@ -342,6 +373,7 @@ const pollIntervalSeconds = computed<number>({
 });
 
 const continuousScan = configModelValue(() => props.configWidget, "continuousScan");
+const requireTitle = configModelValue(() => props.configWidget, "requireTitle");
 const showRawOcr = configModelValue(() => props.configWidget, "showRawOcr");
 const colorCodeValues = configModelValue(() => props.configWidget, "colorCodeValues");
 const rewardNames = configModelValue(() => props.configWidget, "rewardNames");
@@ -395,32 +427,32 @@ const legend = computed(() => [
 // bad drag.
 function resetRegion() {
   props.configWidget.region = { ...DEFAULT_REGION };
+  props.configWidget.titleRegion = { ...DEFAULT_TITLE_REGION };
 }
 
 // Percentages resolve against the fixed-positioned element's viewport directly, so no
 // pixel math against window.innerWidth/innerHeight is needed here.
-const regionPreviewStyle = computed(() => {
-  const region = props.configWidget.region!;
+function boxStyle({ key, region, color }: Box) {
   return {
     left: `${region.x * 100}%`,
     top: `${region.y * 100}%`,
     width: `${region.width * 100}%`,
     height: `${region.height * 100}%`,
+    zIndex: 9999,
+    border: `2px solid ${color}`,
     // The 9999px-spread box-shadow trick dims everything outside the box - genuinely
     // useful while dragging (makes the boundary obvious against the game), but
     // darkening the whole screen for as long as this settings tab merely happens to
     // be open (e.g. while looking at an unrelated checkbox) was the actual
-    // complaint. Only apply it during an active drag; the green border below is
-    // always visible on its own, so the box's position stays checkable at a glance
-    // either way.
-    boxShadow: isDragging.value ? "0 0 0 9999px rgba(0, 0, 0, 0.45)" : "none",
+    // complaint. Only apply it during an active drag; the border is always visible
+    // on its own, so the box's position stays checkable at a glance either way.
+    boxShadow: dragging.value === key ? "0 0 0 9999px rgba(0, 0, 0, 0.45)" : "none",
   };
-});
+}
 
-const regionLabel = computed(() => {
-  const r = props.configWidget.region!;
+function regionLabel(r: ExpeditionCaptureRegion) {
   return `x:${r.x.toFixed(2)} y:${r.y.toFixed(2)} w:${r.width.toFixed(2)} h:${r.height.toFixed(2)}`;
-});
+}
 
 type DragMode = "move" | "resize-tl" | "resize-tr" | "resize-bl" | "resize-br";
 
@@ -437,18 +469,18 @@ const corners: Array<{
 
 const MIN_REGION_SIZE = 0.02;
 
-// The dim-everything-else spotlight (see regionOverlayStyle) is only useful
+// The dim-everything-else spotlight (see boxStyle) is only useful
 // while actively dragging the box - it needs to stay visible (so the box's
 // position is still checkable at a glance) for as long as this settings tab is
 // open, but darkening the entire game behind it the whole time, even just to
 // glance at an unrelated checkbox, was the actual complaint.
-const isDragging = ref(false);
+const dragging = ref<BoxKey | null>(null);
 
-function startDrag(mode: DragMode, e: MouseEvent) {
-  const region = props.configWidget.region;
+function startDrag(key: BoxKey, mode: DragMode, e: MouseEvent) {
+  const region = props.configWidget[key];
   if (!region) return;
   e.preventDefault();
-  isDragging.value = true;
+  dragging.value = key;
   settingsHider.hide();
 
   const startClientX = e.clientX;
@@ -484,11 +516,11 @@ function startDrag(mode: DragMode, e: MouseEvent) {
     x = Math.min(Math.max(x, 0), 1 - width);
     y = Math.min(Math.max(y, 0), 1 - height);
 
-    props.configWidget.region = { x, y, width, height };
+    props.configWidget[key] = { x, y, width, height };
   }
 
   function onUp() {
-    isDragging.value = false;
+    dragging.value = null;
     settingsHider.restore();
     document.removeEventListener("mousemove", onMove);
     document.removeEventListener("mouseup", onUp);

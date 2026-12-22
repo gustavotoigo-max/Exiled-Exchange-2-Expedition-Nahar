@@ -10,7 +10,8 @@ runes. [Back to the README](../README.md#expedition-price-check)
 
    ![Add widget menu](../docs/reference-images/ExpeditionSetupStep1.png)
 
-2. The settings open. Drag the green box loosely over the reward column and **Save**.
+2. The settings open. Drag the green box loosely over the reward column, the yellow box
+   over the "Runeshape Combinations" title, and **Save**.
 
    ![Place the region, check the hotkey, save](../docs/reference-images/ExpeditionSetupStep3.png)
 
@@ -28,6 +29,9 @@ Worth knowing:
 
 - **Reward names** are hidden by default. Turn on **Full** if a price looks wrong, to see what was read.
 - **Show automatically when the panel opens** (experimental) needs no hotkey, but scans the screen all the time.
+- **Only scan while the panel's title is on screen** is on by default, so item names on the
+  ground don't trigger a scan. The hotkey always scans. Setup says whether the last scan
+  found the title; if it didn't with the panel open, move the yellow box.
 - **Track runes** (experimental) is off by default; while off, no rune analysis runs.
 - **Troubleshooting** (collapsed) can list the raw text OCR read.
 

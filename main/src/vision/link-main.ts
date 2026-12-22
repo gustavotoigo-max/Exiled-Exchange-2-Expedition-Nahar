@@ -33,8 +33,8 @@ export class OcrWorker {
   // Not routed through the worker/Comlink - see the
   // comment in link-worker.ts for why: this doesn't touch the WASM engine that
   // worker exists to isolate, so there's nothing to gain from the round-trip.
-  async ocrExpeditionPanel(image: ImageData, rect: FractionRect) {
-    return await WindowsOcr.ocrExpeditionPanel(image, rect);
+  async ocrExpeditionPanel(image: ImageData, rect: FractionRect, titleRect?: FractionRect) {
+    return await WindowsOcr.ocrExpeditionPanel(image, rect, titleRect);
   }
 
   // The rune layer DOES go through the worker - it needs that OpenCV build.

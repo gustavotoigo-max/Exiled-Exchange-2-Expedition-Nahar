@@ -7,6 +7,7 @@ import * as crypto from "crypto";
 import { cropImageFraction, FractionRect, ImageData } from "./utils";
 import { normalizeQuantityPrefix } from "./ocr-text-repair";
 import { escapeControlChars } from "./ocr-json";
+import { isPanelTitle, prepareTitleImages } from "./panel-title";
 
 export interface ExpeditionOcrLine {
   text: string;
@@ -24,6 +25,8 @@ export interface ExpeditionOcrResult {
   lines: ExpeditionOcrLine[];
   /** Display name of the OCR engine's language, as the bridge reports it. */
   engineLanguage?: string;
+  /** Only when a title area was given. */
+  title?: { seen: boolean; text: string };
 }
 
 interface WindowsOcrWord {
@@ -43,6 +46,7 @@ interface WindowsOcrResponse {
   ok: boolean;
   error?: string;
   engineLanguage?: string;
+  titles?: string[];
   lines?: WindowsOcrLine[];
 }
 
@@ -87,11 +91,11 @@ const POWERSHELL_PATH = path.join(
   "powershell.exe",
 );
 
-async function runPowerShell(imagePath: string): Promise<string> {
+async function runPowerShell(imagePaths: string[]): Promise<string> {
   return await new Promise((resolve, reject) => {
     execFile(
       POWERSHELL_PATH,
-      ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", SCRIPT_PATH, imagePath],
+      ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", SCRIPT_PATH, ...imagePaths],
       // A hung subprocess must not be able to wedge future OCR calls for the rest
       // of the session - this runs unattended for as long as the app is open,
       // unlike the playground's short-lived dev server.
@@ -107,28 +111,47 @@ async function runPowerShell(imagePath: string): Promise<string> {
   });
 }
 
+function toPng(image: ImageData): Buffer {
+  // Native screenshots are BGRA (the old ExpeditionOcr.ts made the same
+  // assumption) - nativeImage.createFromBitmap expects exactly that on
+  // little-endian systems, so no channel reordering is needed.
+  return nativeImage
+    .createFromBitmap(Buffer.from(image.data), {
+      width: image.width,
+      height: image.height,
+    })
+    .toPNG();
+}
+
+/** One reading naming the title is enough; `text` is the one worth showing. */
+function readTitle(readings: string[]): { seen: boolean; text: string } {
+  const match = readings.find((text) => isPanelTitle(text));
+  return {
+    seen: match !== undefined,
+    text: match ?? readings.find((text) => text !== "") ?? "",
+  };
+}
+
 export async function ocrExpeditionPanel(
   screenshot: ImageData,
   rect: FractionRect,
+  titleRect?: FractionRect,
 ): Promise<ExpeditionOcrResult> {
   const start = performance.now();
   const cropped = cropImageFraction(screenshot, rect);
 
-  // Native screenshots are BGRA (the old ExpeditionOcr.ts made the same
-  // assumption) - nativeImage.createFromBitmap expects exactly that on
-  // little-endian systems, so no channel reordering is needed.
-  const image = nativeImage.createFromBitmap(Buffer.from(cropped.data), {
-    width: cropped.width,
-    height: cropped.height,
-  });
-  const pngBuffer = image.toPNG();
-
+  const images = [cropped];
+  if (titleRect) images.push(...prepareTitleImages(screenshot, titleRect));
   const id = crypto.randomUUID();
-  const imagePath = path.join(os.tmpdir(), `ee2-winocr-${id}.png`);
+  const imagePaths = images.map((_, i) => path.join(os.tmpdir(), `ee2-winocr-${id}-${i}.png`));
 
   try {
-    await fs.writeFile(imagePath, pngBuffer);
-    const stdout = await runPowerShell(imagePath);
+    await Promise.all(
+      images.map(async (image, i) => {
+        await fs.writeFile(imagePaths[i], toPng(image));
+      }),
+    );
+    const stdout = await runPowerShell(imagePaths);
     const result: WindowsOcrResponse = JSON.parse(escapeControlChars(stdout));
     if (!result.ok) {
       throw new Error(result.error ?? "Unknown error from Windows OCR bridge");
@@ -159,8 +182,9 @@ export async function ocrExpeditionPanel(
         typeof result.engineLanguage === "string"
           ? result.engineLanguage
           : undefined,
+      title: titleRect && readTitle(result.titles ?? []),
     };
   } finally {
-    fs.unlink(imagePath).catch(() => {});
+    for (const imagePath of imagePaths) fs.unlink(imagePath).catch(() => {});
   }
 }

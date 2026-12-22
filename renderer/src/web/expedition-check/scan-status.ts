@@ -3,6 +3,8 @@ import { shallowRef, type ShallowRef } from "vue";
 export interface OcrStatus {
   language?: string;
   error?: string;
+  /** what the last scan that looked for the title found */
+  title?: { seen: boolean; text: string };
   at: number;
 }
 
@@ -58,16 +60,22 @@ export function showTooWideHint(o: {
 
 export function nextOcrStatus(
   prev: OcrStatus | null,
-  reply: { skipped?: boolean; error?: string; engineLanguage?: string },
+  reply: {
+    skipped?: boolean;
+    error?: string;
+    engineLanguage?: string;
+    title?: { seen: boolean; text: string };
+  },
   now: number,
 ): OcrStatus | null {
   if (reply.skipped) return prev;
   if (reply.error) {
-    return { error: reply.error, language: prev?.language, at: now };
+    return { ...prev, error: reply.error, at: now };
   }
   return {
     language: reply.engineLanguage ?? prev?.language,
     error: undefined,
+    title: reply.title ?? prev?.title,
     at: now,
   };
 }
