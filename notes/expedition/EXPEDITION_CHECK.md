@@ -211,6 +211,7 @@ main/src/vision/link-worker.ts                      worker-thread side of the vi
 main/src/vision/ocr-json.ts                         parses the bridge's JSON output
 main/src/vision/ocr-text-repair.ts                  quantity-prefix digit-substitution repair
 main/src/vision/panel-title.ts                      reads the panel's title
+main/src/vision/runtime-files.ts                    keeps the OCR script and OpenCV outside the portable exe's temp folder
 main/src/vision/utils.ts                            cropImageFraction
 main/src/vision/opencv-path.ts, opencv-loader.ts    where the vendored OpenCV loads from, lazily
 main/src/vision/expedition-runes/                   panel locator, cell + gilding detection (rune layer, OpenCV)

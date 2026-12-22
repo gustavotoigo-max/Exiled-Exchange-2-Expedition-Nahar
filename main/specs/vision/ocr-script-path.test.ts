@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as path from "path";
-import { resolveOcrScriptPath } from "../../src/vision/WindowsOcr";
+import { ocrLaunchError, resolveOcrScriptPath } from "../../src/vision/WindowsOcr";
 
 // path.join normalises separators for the host, so build expectations the same way.
 const script = "windows-ocr-recognize.ps1";
@@ -32,5 +32,19 @@ describe("resolveOcrScriptPath", () => {
   it("does not double-map an already unpacked path", () => {
     const dir = path.join("c:", "r", "app.asar.unpacked");
     expect(resolveOcrScriptPath(dir)).toBe(path.join(dir, script));
+  });
+});
+
+describe("ocrLaunchError", () => {
+  const banner = "Windows PowerShell\nCopyright (C) Microsoft Corporation.";
+
+  it("says what to do when the script file is gone", () => {
+    expect(ocrLaunchError(false, banner, "", null)).toContain("open it again");
+  });
+
+  it("otherwise reports what PowerShell said", () => {
+    expect(ocrLaunchError(true, banner, "blocked by policy\n", null)).toBe("blocked by policy");
+    expect(ocrLaunchError(true, "odd output", "", null)).toBe("odd output");
+    expect(ocrLaunchError(true, "", "", new Error("timed out"))).toBe("Error: timed out");
   });
 });

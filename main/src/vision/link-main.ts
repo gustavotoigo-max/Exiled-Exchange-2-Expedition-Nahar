@@ -7,6 +7,7 @@ import * as WindowsOcr from "./WindowsOcr";
 import { app } from "electron";
 import path from "path";
 import { resolveOpenCvDir } from "./opencv-path";
+import { keepCopy } from "./runtime-files";
 
 export class OcrWorker {
   private cvDir = resolveOpenCvDir({
@@ -24,6 +25,13 @@ export class OcrWorker {
 
   static async create() {
     const worker = new OcrWorker();
+    if (app.isPackaged) {
+      const dir = path.join(app.getPath("userData"), "runtime");
+      await WindowsOcr.keepScriptIn(dir);
+      worker.cvDir = path.dirname(
+        await keepCopy(path.join(worker.cvDir, "opencv.js"), dir),
+      );
+    }
     try {
       await worker.api.init(worker.cvDir);
     } catch {}

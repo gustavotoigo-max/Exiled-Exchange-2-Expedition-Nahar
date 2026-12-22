@@ -1,6 +1,6 @@
 import { execFile } from "child_process";
 import { nativeImage } from "electron";
-import { promises as fs } from "fs";
+import { existsSync, promises as fs } from "fs";
 import * as os from "os";
 import * as path from "path";
 import * as crypto from "crypto";
@@ -8,6 +8,7 @@ import { cropImageFraction, FractionRect, ImageData } from "./utils";
 import { normalizeQuantityPrefix } from "./ocr-text-repair";
 import { escapeControlChars } from "./ocr-json";
 import { isPanelTitle, prepareTitleImages } from "./panel-title";
+import { keepCopy } from "./runtime-files";
 
 export interface ExpeditionOcrLine {
   text: string;
@@ -77,7 +78,12 @@ export function resolveOcrScriptPath(dir: string): string {
   return path.join(unpacked, "windows-ocr-recognize.ps1");
 }
 
-const SCRIPT_PATH = resolveOcrScriptPath(__dirname);
+let scriptPath = resolveOcrScriptPath(__dirname);
+
+/** Runs the script from a copy in `dir` from now on; see runtime-files.ts. */
+export async function keepScriptIn(dir: string) {
+  scriptPath = await keepCopy(scriptPath, dir);
+}
 
 // Full path, not a bare "powershell.exe": Windows searches the current directory
 // (and every earlier PATH entry) for a bare name first, so a planted
@@ -91,21 +97,36 @@ const POWERSHELL_PATH = path.join(
   "powershell.exe",
 );
 
+/**
+ * Why the script printed no JSON. When its file is missing, PowerShell prints its
+ * startup banner to stdout; parsing that showed players "Unexpected token 'W',
+ * "Windows Po"... is not valid JSON", which says nothing about what to do.
+ */
+export function ocrLaunchError(
+  scriptExists: boolean,
+  stdout: string,
+  stderr: string,
+  err: unknown,
+): string {
+  if (!scriptExists) return "the app's own files were deleted - close the app and open it again";
+  return stderr.trim() || stdout.trim() || String(err);
+}
+
 async function runPowerShell(imagePaths: string[]): Promise<string> {
   return await new Promise((resolve, reject) => {
     execFile(
       POWERSHELL_PATH,
-      ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", SCRIPT_PATH, ...imagePaths],
+      ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath, ...imagePaths],
       // A hung subprocess must not be able to wedge future OCR calls for the rest
       // of the session - this runs unattended for as long as the app is open,
       // unlike the playground's short-lived dev server.
       { maxBuffer: 10 * 1024 * 1024, timeout: 15_000 },
       (err, stdout, stderr) => {
-        if (stdout && stdout.trim()) {
+        if (stdout.trimStart().startsWith("{")) {
           resolve(stdout);
           return;
         }
-        reject(new Error(stderr || String(err)));
+        reject(new Error(ocrLaunchError(existsSync(scriptPath), stdout, stderr, err)));
       },
     );
   });
